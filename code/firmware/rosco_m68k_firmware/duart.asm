@@ -44,6 +44,16 @@ INITDUART::
 
 .INIT_R2
     ; Else, we found an r2 (XR68C681). Set it up for 115200
+    ifd PHILIPS_DUART
+    ; Philips/NXP parts (SCN68681, SCC68692): no XR68C681 extended rates, so
+    ; $88 in CSR is 2400. 115200 comes from BRG test mode
+    ; instead. A read of address 2 toggles that mode for both channels, so it
+    ; must happen exactly once after a hardware reset.
+    move.b  DUART_CRA(A0),D0          ; Enter BRG test mode
+    move.b  #$80,DUART_ACR(A0)        ; Select bit rate set 2
+    move.b  #$66,DUART_CSRA(A0)       ; 115K2 (test mode)
+    move.b  #$66,DUART_CSRB(A0)       ; 115K2 (test mode)
+    else
     ; UART A
     move.b  #$A0,DUART_CRA(A0)        ; Enable extended TX rates
     move.b  #$80,DUART_CRA(A0)        ; Enable extended RX rates
@@ -55,6 +65,7 @@ INITDUART::
     move.b  #$80,DUART_CRB(A0)        ; Enable extended RX rates
     move.b  #$80,DUART_ACR(A0)        ; Select bit rate set 2
     move.b  #$88,DUART_CSRB(A0)       ; 115K2
+    endif
 
     bra.s   .COMMON_INIT
 
@@ -401,6 +412,7 @@ D_CTRL_DUART_A:
     ; Set baudrate command - D1.B contains receiver (high nibble)
     ; and transmitter (low nibble) baud selection, taken from 
     ; Bit Rate Set 2 in Table 9 of the XR68C681 datasheet.
+    ; (PHILIPS_DUART builds: BRG test mode column of Table 6 instead.)
     move.b  D1,DUART_CSRA(A0)     ; Set DUART_CSRA with argument
     moveq.l #1,D0
     bra.s   .done
@@ -429,6 +441,7 @@ D_CTRL_DUART_B:
     ; Set baudrate command - D1.B contains receiver (high nibble)
     ; and transmitter (low nibble) baud selection, taken from 
     ; Bit Rate Set 2 in Table 9 of the XR68C681 datasheet.
+    ; (PHILIPS_DUART builds: BRG test mode column of Table 6 instead.)
     move.b  D1,DUART_CSRB(A0)     ; Set DUART_CSRB with argument
     moveq.l #1,D0
     bra.s   .done

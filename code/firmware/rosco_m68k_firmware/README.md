@@ -36,6 +36,21 @@ REVISION1X=true make clean all
 You can optionally include/exclude various things - see the `Makefile` for 
 details.
 
+#### Philips/NXP DUART (SCN68681, SCC68692)
+
+The default build expects an Exar XR68C681. With a Philips/NXP part it
+runs the console at 2400 baud, so build with:
+
+```
+PHILIPS_DUART=true make clean all
+```
+
+This gives 115200 through the chip's BRG test mode. Programs that use the GDB
+library need the libraries built the same way (`PHILIPS_DUART=true make clean all
+install` in `code/software/libs`). In such a build the baud codes passed to
+`DEVICE_CTRL` select the BRG test mode rates (datasheet Table 6). Do not use
+this option with an XR68C681.
+
 ### Burning
 
 If you are using a TL866II+ programmer, you can burn your ROMs 

@@ -132,6 +132,11 @@ else
 $(info === Building rosco_m68k firmware with 68681 DUART support)
 endif
 
+ifeq ($(PHILIPS_DUART),true)
+$(info === Building rosco_m68k firmware for a Philips/NXP DUART)
+DEFINES:=$(DEFINES) -DPHILIPS_DUART
+endif
+
 ifeq ($(NO_TICK),true)
 $(info === Building rosco_m68k firmware with NO_TICK)
 DEFINES:=$(DEFINES) -DNO_TICK

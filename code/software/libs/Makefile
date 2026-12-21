@@ -7,6 +7,9 @@ CPU?=68010
 EXTRA_CFLAGS?=-g -O2
 EXTRA_CXXFLAGS?=-g -O2
 DEFINES:=$(DEFINES) -DROSCO_M68K_SYSLIBS
+ifeq ($(PHILIPS_DUART),true)
+DEFINES:=$(DEFINES) -DPHILIPS_DUART
+endif
 FLAGS=-ffreestanding -ffunction-sections -fdata-sections				\
 			-nostartfiles -Wall -Wpedantic -Werror      				\
 			-mcpu=$(CPU) -march=$(CPU) -mtune=$(CPU)    				\

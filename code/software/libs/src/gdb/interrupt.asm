@@ -58,7 +58,11 @@ duart_install_interrupt::
         beq.s   .uartb                          ; Skip setup if it's NULL
 
         ; Ensure UART A is set up just like we like it...
+        ifd PHILIPS_DUART
+        move.b  #$66,DUART_CSRA(A0)             ; 115K2 (BRG test mode, set by firmware)
+        else
         move.b  #$88,DUART_CSRA(A0)             ; 115K2
+        endif
         move.b  #$10,DUART_CRA(A0)              ; Reset to MR1A
         move.b  #$13,DUART_MRA(A0)              ; Ensure No RTS, RxRDY, Char, No parity, 8 bits
         move.b  #$07,DUART_MRA(A0)              ; (Normal, No TX CTS/RTS, 1 stop bit)
@@ -69,7 +73,11 @@ duart_install_interrupt::
         beq.s   .done                           ; Skip setup if it's NULL
 
         ; Ensure UART B is set up just like we like it...
+        ifd PHILIPS_DUART
+        move.b  #$66,DUART_CSRB(A0)             ; 115K2 (BRG test mode, set by firmware)
+        else
         move.b  #$88,DUART_CSRB(A0)             ; 115K2
+        endif
         ;move.b  #$BB,DUART_CSRB(A0)             ; 9600
         move.b  #$10,DUART_CRB(A0)              ; Reset to MR1B
         move.b  #$13,DUART_MRB(A0)              ; Ensure No RTS, RxRDY, Char, No parity, 8 bits
