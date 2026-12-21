@@ -215,9 +215,8 @@ same ATF1502AS but do different jobs: label them, and never swap the files.
 
 Details: [CPLD guide]({REPO}/code/firmware/pld/cpld/README.md).
 """ if cpld else ''
-    return f"""# Firmware {version}
-
-Firmware for the SolderDemon m68k mainboard (rosco_m68k Classic r2.x compatible).
+    # No "# Firmware X" heading: GitHub already shows the release title above the notes.
+    return f"""Firmware for the SolderDemon m68k mainboard (rosco_m68k Classic r2.x compatible).
 
 ## Start here
 
