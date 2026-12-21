@@ -136,17 +136,33 @@ def sha256(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def previous_tag(tag):
+def git(*args):
+    return subprocess.run(['git', *args], cwd=ROOT, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def previous_release(tag):
+    """(label, commit) of the release before `tag`: the previous tag, or else the commit
+    that set the previous RELEASE_VER (origin carries no upstream rosco tags)."""
     try:
-        return subprocess.run(['git', 'describe', '--tags', '--abbrev=0', f'{tag}^'], cwd=ROOT,
-                              check=True, capture_output=True, text=True).stdout.strip()
+        prev = git('describe', '--tags', '--abbrev=0', f'{tag}^')
+        return prev, prev
     except subprocess.CalledProcessError:
-        return None
+        pass
+    asm = str((FW / 'rosco_m68k_private.asm').relative_to(ROOT))
+    bumps = git('log', '--format=%H', '-G^RELEASE_VER[[:space:]]+equ', tag, '--', asm).split()
+    current = firmware_version()
+    for c in bumps:
+        src = git('show', f'{c}:{asm}')
+        v = re.search(r'^RELEASE_VER\s+equ\s+\$[0-9A-Fa-f]{4}([0-9A-Fa-f]{4})', src, flags=re.M)
+        if v and f'{int(v.group(1)[:2])}.{v.group(1)[2:]}' != current:
+            return f'{int(v.group(1)[:2])}.{v.group(1)[2:]}', c
+    return None, None
 
 
 def changes(tag):
-    prev = previous_tag(tag)
-    rng = f'{prev}..{tag}' if prev else tag
+    prev, base = previous_release(tag)
+    rng = f'{base}..{tag}' if base else tag
     log = subprocess.run(['git', 'log', '--no-merges', '--format=- %s (%h)', rng, '--',
                           'code/firmware', 'code/software/libs', 'code/software/updateflash'],
                          cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
