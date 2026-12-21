@@ -12,6 +12,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export MSYS_NO_PATHCONV=1
 IMAGE=${CPLD_IMAGE:-dinoboards/cpld-toolchain:latest}
+# Extra `docker run` options. CI passes `--security-opt seccomp=unconfined`: on a Linux host the
+# default seccomp profile makes wine fail with "socket : Function not implemented".
+read -r -a DOCKER_OPTS <<< "${CPLD_DOCKER_OPTS:-}"
 HOSTDIR=$(pwd -W 2>/dev/null || pwd)
 PYTHON=${PYTHON:-python3}
 command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
@@ -19,7 +22,7 @@ command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 rm -rf bin
 mkdir -p bin
 for f in ic2_decoder ic3_glue; do
-    docker run --rm -e "CHOWN=$(id -u):$(id -g)" -v "$HOSTDIR:/work" "$IMAGE" cupld "$f" > "bin/$f-build.log" 2>&1 || true
+    docker run --rm ${DOCKER_OPTS[@]+"${DOCKER_OPTS[@]}"} -e "CHOWN=$(id -u):$(id -g)" -v "$HOSTDIR:/work" "$IMAGE" cupld "$f" > "bin/$f-build.log" 2>&1 || true
     [ -f "bin/$f.jed" ] || { echo "$f: no .jed, see bin/$f.fit"; exit 1; }
     "$PYTHON" - "$f" <<'EOF'
 import re, sys

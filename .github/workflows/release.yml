@@ -40,6 +40,8 @@ jobs:
 
   cpld:
     runs-on: ubuntu-latest
+    env:
+      CPLD_DOCKER_OPTS: --security-opt seccomp=unconfined
     steps:
       - uses: actions/checkout@v4
         with:
