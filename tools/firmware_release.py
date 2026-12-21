@@ -166,7 +166,134 @@ def changes(tag):
     log = subprocess.run(['git', 'log', '--no-merges', '--format=- %s (%h)', rng, '--',
                           'code/firmware', 'code/software/libs', 'code/software/updateflash'],
                          cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+    # Commits about the build pipeline itself ("CI: ...") mean nothing to someone flashing a board.
+    log = '\n'.join(l for l in log.splitlines() if not l.startswith('- CI'))
     return prev, log or '- No firmware changes.'
+
+
+REPO = 'https://github.com/solderdemon/solderdemon_m68k/blob/main'
+DUART = {'xr68c681': 'Exar XR68C681', 'philips': 'Philips/NXP SCN68681 or SCC68692'}
+
+ZIP_README = """SolderDemon m68k firmware {version} for a board whose DUART (IC4) is:
+{duart}.
+
+These are images for an external EPROM/Flash programmer (TL866II+, T48...).
+The board has two SST39SF040 Flash chips; each holds half of every 16-bit word.
+
+  rosco_m68k_even.rom  ->  U2  (data D8-D15, EVENROMSEL)
+  rosco_m68k_odd.rom   ->  U1  (data D0-D7,  ODDROMSEL)
+
+  minipro -p SST39SF040 -s -w rosco_m68k_even.rom      (chip for U2)
+  minipro -p SST39SF040 -s -w rosco_m68k_odd.rom       (chip for U1)
+
+Do NOT write rosco_m68k.rom into a chip. It is the same firmware unsplit: it is
+for updateflash from an SD card (copy it to the card root under this name) and
+for the emulator.
+
+updateflash.bin is the same file as updateflash-{version}-{name}.bin on the release
+page: it runs on the board and rewrites the Flash without a programmer.
+"""
+
+
+def release_notes(version, prev, log, cpld):
+    fw = lambda n: f'solderdemon_m68k-firmware-{version}-{n}.zip'
+    uf = lambda n: f'updateflash-{version}-{n}.bin'
+    cpld_row = (f'| `{cpld}` | Logic for the two CPLDs, IC2 and IC3. **Not firmware**: a firmware update '
+                f'never needs it. | You are building a new board or fitting blank ATF1502AS chips. |\n'
+                if cpld else '')
+    cpld_section = f"""## CPLD images
+
+`{cpld}` holds `ic2_decoder.jed` for **IC2** and `ic3_glue.jed` for **IC3**. Both chips are the
+same ATF1502AS but do different jobs: label them, and never swap the files.
+
+- They are programmed in the board over JTAG, header **J9** (chain TDI → IC2 → IC3 → TDO), for
+  example with a USB-Blaster ([how]({REPO}/docs/USB_BLASTER_ATF1502_PROGRAMMING.md)). A TL866/T48
+  cannot program an ATF1502AS.
+- Only SolderDemon m68k r1 (rosco_m68k r2.14 and later) has these CPLDs. Boards up to r2.13 use four
+  ATF22V10C GALs instead and do not use this zip.
+- A board already programmed with CPLD r1.1 needs nothing from this zip.
+
+Details: [CPLD guide]({REPO}/code/firmware/pld/cpld/README.md).
+""" if cpld else ''
+    return f"""# Firmware {version}
+
+Firmware for the SolderDemon m68k mainboard (rosco_m68k Classic r2.x compatible).
+
+## Start here
+
+1. **Look at the DUART, IC4**, and read the marking on the chip.
+   - **XR68C681** (Exar, the part in the BOM): take the files ending in **`-xr68c681`**.
+   - **SCN68681** or **SCC68692** (Philips/NXP): take the files ending in **`-philips`**.
+2. **Pick how you update.**
+   - The board boots and you have a serial console: **`{uf('…')}`**. No programmer needed.
+   - You have a TL866/T48 programmer, new blank chips, or the board does not boot:
+     **`{fw('…')}`**.
+3. **Leave the CPLD zip alone** unless you are building a board. Updating the firmware does not
+   touch the CPLDs.
+
+## What each file is
+
+| File | What it is | Use it when |
+|---|---|---|
+| `{uf('xr68c681')}` | A program that runs **on the board** and rewrites its Flash with firmware {version}. The firmware is inside it. | Board boots, DUART is XR68C681. |
+| `{uf('philips')}` | The same, for a Philips/NXP DUART. | Board boots, DUART is SCN68681/SCC68692. |
+| `{fw('xr68c681')}` | Images for an **external programmer**: one file per Flash chip, plus a README. | You program the chips out of the board, DUART is XR68C681. |
+| `{fw('philips')}` | The same, for a Philips/NXP DUART. | As above, DUART is SCN68681/SCC68692. |
+{cpld_row}| `SHA256SUMS.txt` | Checksums of all files above. | To check a download: `sha256sum -c SHA256SUMS.txt`. |
+| Source code (zip, tar.gz) | Added by GitHub to every release: the repository at this tag. | Not needed to flash anything. |
+
+## Update without a programmer (`updateflash`)
+
+1. Fit jumper **JP3** (Flash write enable). Without it the program stops with
+   "ROMs could not be identified".
+2. Power on and open a serial terminal: **115200 8N1**. (A board with a Philips DUART that still runs
+   firmware older than 2.43 talks at **2400** baud.)
+3. When it prints `Ready for Kermit receive...`, send `updateflash-{version}-….bin` with Kermit, as
+   any program ([Kermit settings]({REPO}/code/firmware/rosco_m68k_firmware/README.md#serial-loader-kermit)).
+   Or copy it to a FAT SD card as `ROSCODE1.BIN` and boot from the card.
+4. It names both Flash chips and says `ROM image indicates version {version}`. Press **Y**.
+   **Do not power off** until it reboots by itself. The LEDs stop blinking meanwhile; that is normal.
+5. Remove JP3. The banner now ends with `Classic {version}`.
+
+## Program the chips with a programmer
+
+Unzip `{fw('…')}`. The two SST39SF040 chips each hold half of every 16-bit word:
+
+| File | Chip | Data lines |
+|---|---|---|
+| `rosco_m68k_even.rom` | **U2** | D8–D15 |
+| `rosco_m68k_odd.rom` | **U1** | D0–D7 |
+
+```sh
+minipro -p SST39SF040 -s -w rosco_m68k_even.rom   # chip for U2
+minipro -p SST39SF040 -s -w rosco_m68k_odd.rom    # chip for U1
+```
+
+**Do not write `rosco_m68k.rom` into a chip.** It is the same firmware unsplit, for `updateflash`
+from an SD card and for the emulator.
+
+## Took the wrong file?
+
+- **Even and odd swapped:** the board does not start. Swap the chips (U1 ↔ U2); nothing is damaged.
+- **XR68C681 firmware on a Philips DUART:** the board works, but the console runs at 2400 baud.
+  Connect at 2400 and run the `-philips` updateflash.
+- **Philips firmware on an XR68C681:** not supported. The serial console may stay silent; then
+  reprogram the chips with a programmer.
+
+{cpld_section}
+## What changed{f" since {prev}" if prev else ""}
+
+{log}
+
+## Tested in CI
+
+- Every ROM carries version {version} in its header and banner.
+- The XR68C681 ROM boots in the rosco_m68k emulator (MC68010), prints `Classic {version}` and
+  passes the kernel unit tests. The emulator has no Philips BRG test mode, so the Philips ROM
+  is not booted in CI.
+- The CPLD sources pass the boot-handoff and fitter-equation checks, and the fuse maps match the
+  pair tested on a real board.
+"""
 
 
 def cmd_package(a):
@@ -181,15 +308,15 @@ def cmd_package(a):
     assets = DIST / 'release'
     shutil.rmtree(assets, ignore_errors=True)
     assets.mkdir(parents=True)
-    rows = []
-    for name, (_, what, _) in VARIANTS.items():
+    for name in VARIANTS:
         src = DIST / 'firmware' / name
-        zname = f'solderdemon_m68k-firmware-{version}-{name}.zip'
-        with zipfile.ZipFile(assets / zname, 'w', zipfile.ZIP_DEFLATED) as z:
+        with zipfile.ZipFile(assets / f'solderdemon_m68k-firmware-{version}-{name}.zip', 'w',
+                             zipfile.ZIP_DEFLATED) as z:
+            z.writestr(f'{name}/README.txt', ZIP_README.format(version=version, name=name,
+                                                              duart=DUART[name]))
             for f in sorted(src.iterdir()):
                 z.write(f, f'{name}/{f.name}')
         shutil.copy2(src / 'updateflash.bin', assets / f'updateflash-{version}-{name}.bin')
-        rows.append(f'| {what} | `{zname}` | `updateflash-{version}-{name}.bin` |')
     cpld = sorted((DIST / 'cpld').glob('*.zip')) if (DIST / 'cpld').is_dir() else []
     for f in cpld:
         shutil.copy2(f, assets / f.name)
@@ -198,43 +325,7 @@ def cmd_package(a):
     (assets / 'SHA256SUMS.txt').write_text('\n'.join(sums) + '\n')
 
     prev, log = changes(tag)
-    cpld_text = (f'`{cpld[0].name}` holds the IC2/IC3 images for the ATF1502AS, rebuilt from '
-                 'source in CI and checked against the fuse maps tested on the board. '
-                 'Program it over JTAG (J9), see '
-                 '[the CPLD guide](https://github.com/solderdemon/solderdemon_m68k/blob/main/'
-                 'code/firmware/pld/cpld/README.md). Chips already programmed with it need no rewrite.'
-                 if cpld else 'This release has no CPLD images.')
-    notes = f'''# Firmware {version}
-
-## What changed{f" since {prev}" if prev else ""}
-
-{log}
-
-## Which file do I need?
-
-| Board has | ROM images for a programmer | Update from SD card or Kermit |
-|---|---|---|
-{chr(10).join(rows)}
-
-Each zip holds `rosco_m68k_even.rom` and `rosco_m68k_odd.rom`, one per Flash chip (even/odd byte) for a
-TL866/T48, and `rosco_m68k.rom`, the same image unsplit. Without a programmer, use
-`updateflash-*.bin`: it already contains the ROM. Send it with Kermit or boot it from SD, open a
-serial terminal and confirm.
-
-### CPLD
-
-{cpld_text}
-
-## Tested in CI
-
-- Every ROM carries version {version} in its header and banner.
-- The XR68C681 ROM boots in the rosco_m68k emulator (MC68010), prints `Classic {version}` and
-  passes the kernel unit tests. The emulator has no Philips BRG test mode, so the Philips ROM
-  is not booted in CI.
-- The CPLD sources pass the boot-handoff and fitter-equation checks.
-
-Check downloads with `sha256sum -c SHA256SUMS.txt`.
-'''
+    notes = release_notes(version, prev, log, cpld[0].name if cpld else None)
     (DIST / 'RELEASE_NOTES.md').write_text(notes)
     print(notes)
     print('\n'.join(sums))
