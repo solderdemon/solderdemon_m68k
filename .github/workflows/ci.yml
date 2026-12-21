@@ -1,0 +1,44 @@
+# Every push and pull request: build the firmware, boot it in the emulator, run the
+# kernel tests, rebuild the CPLDs from source and check them. Same commands as a local
+# `python3 tools/firmware_release.py build|cpld`.
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+    paths: ['code/**', 'tools/**', '.github/workflows/**']
+  pull_request:
+    paths: ['code/**', 'tools/**', '.github/workflows/**']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ROMs, boot them in the emulator, run kernel tests
+        run: python3 tools/firmware_release.py build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ github.sha }}
+          path: dist/firmware/
+
+  cpld:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild CPLDs, check pins, logic and fitted equations
+        run: bash code/firmware/pld/cpld/build.sh
+      - name: Fuse maps still match the hardware-tested pair
+        run: python3 tools/package_cpld.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpld-${{ github.sha }}
+          path: |
+            code/firmware/pld/cpld/bin/
+            code/firmware/pld/cpld/release/*.zip

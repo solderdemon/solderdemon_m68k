@@ -45,3 +45,6 @@ design/routing/
 # Local fabrication-plugin exports and JTAG session traces
 /design/production/
 /code/firmware/pld/cpld/programming-logs/
+
+# firmware release output (tools/firmware_release.py)
+/dist/

@@ -1,0 +1,83 @@
+# Push a tag vX.YY (matching RELEASE_VER in rosco_m68k_private.asm) to get a *draft*
+# GitHub release with tested ROMs, flash updaters, CPLD images, checksums and notes.
+# Read the draft, then press Publish on GitHub.
+#
+#   git tag -a v2.43 -m "Firmware 2.43" && git push origin v2.43
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build the release for, e.g. v2.43
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Tag matches the firmware version
+        run: |
+          v=$(python3 tools/firmware_release.py version)
+          [ "${TAG#v}" = "$v" ] || { echo "::error::tag $TAG but RELEASE_VER is $v"; exit 1; }
+      - name: Build ROMs, boot them in the emulator, run kernel tests
+        run: python3 tools/firmware_release.py build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: dist/firmware/
+
+  cpld:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Rebuild CPLDs from source, check them, package the tested fuse maps
+        run: python3 tools/firmware_release.py cpld
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpld
+          path: dist/cpld/
+
+  release:
+    needs: [firmware, cpld]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0      # release notes list commits since the previous tag
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: dist/firmware
+      - uses: actions/download-artifact@v4
+        with:
+          name: cpld
+          path: dist/cpld
+      - name: Package assets and notes
+        run: python3 tools/firmware_release.py package "$TAG"
+      - name: Create or update the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${TAG#v}
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file dist/RELEASE_NOTES.md
+            gh release upload "$TAG" dist/release/* --clobber
+          else
+            gh release create "$TAG" dist/release/* --draft --verify-tag \
+              --title "Firmware $v" --notes-file dist/RELEASE_NOTES.md
+          fi
